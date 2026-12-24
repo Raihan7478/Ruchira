@@ -1,0 +1,6 @@
+{
+  "name": "BiteCraft Kitchen",
+  "description": "Mobile-first cloud kitchen ordering storefront, meal subscriptions, and management console for BiteCraft Kitchen.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
