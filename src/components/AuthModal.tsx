@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Phone, Mail, X, ArrowLeft } from 'lucide-react';
 import type { ConfirmationResult } from 'firebase/auth';
-import { useStore } from '../context/StoreContext.tsx';
+import { AdminAuthError, useStore } from '../context/StoreContext.tsx';
 import { extractIndianDigits, isValidIndianMobile, toIndianE164 } from '../utils/phone.ts';
 
 function formatFriendlyAuthError(err: unknown): string {
@@ -50,6 +50,8 @@ export const AuthModal: React.FC = () => {
     signUpWithEmail,
     sendPhoneOtp,
     confirmPhoneOtp,
+    loginAdmin,
+    setupFirstAdmin,
   } = useStore();
 
   const [tab, setTab] = useState<'phone' | 'email'>('phone');
@@ -61,10 +63,12 @@ export const AuthModal: React.FC = () => {
   const [otpSent, setOtpSent] = useState<ConfirmationResult | null>(null);
   const [otpCode, setOtpCode] = useState('');
 
-  // Email state (customer accounts only)
+  // Email / ID state
   const [nameInput, setNameInput] = useState('');
   const [identityInput, setIdentityInput] = useState('');
   const [passwordInput, setPasswordInput] = useState('');
+  const [confirmPassInput, setConfirmPassInput] = useState('');
+  const [setupRequiredMode, setSetupRequiredMode] = useState(false);
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -76,6 +80,8 @@ export const AuthModal: React.FC = () => {
     setOtpSent(null);
     setOtpCode('');
     setPasswordInput('');
+    setConfirmPassInput('');
+    setSetupRequiredMode(false);
   };
 
   const handleClose = () => {
@@ -137,30 +143,67 @@ export const AuthModal: React.FC = () => {
     }
   };
 
-  const handleEmailSubmit = async (e: React.FormEvent) => {
+  const handleEmailOrIdSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
-    const cleanEmail = identityInput.trim();
-    if (!cleanEmail || !passwordInput) {
-      setError('Enter your email address and password.');
+    const cleanIdentity = identityInput.trim();
+    if (!cleanIdentity || !passwordInput) {
+      setError('Enter your email or ID and password.');
       return;
     }
-    if (!cleanEmail.includes('@')) {
-      setError('Please enter a valid customer email address. Staff and admin sign in at /admin.');
+
+    // Inline first-time setup continuation when server responded with HTTP 428 SETUP_REQUIRED
+    if (setupRequiredMode) {
+      if (passwordInput.length < 8) {
+        setError('Choose a strong password of at least 8 characters.');
+        return;
+      }
+      if (passwordInput !== confirmPassInput) {
+        setError('Passwords do not match.');
+        return;
+      }
+      setLoading(true);
+      try {
+        await setupFirstAdmin(cleanIdentity, 'Kitchen Owner', passwordInput);
+        resetLocalState();
+        setIdentityInput('');
+      } catch (err) {
+        setError(formatFriendlyAuthError(err));
+      } finally {
+        setLoading(false);
+      }
       return;
     }
 
     setLoading(true);
     try {
+      // Silently verify non-email sign-in IDs server-side; no separate portal link appears on the site.
+      if (emailMode === 'signin' && !cleanIdentity.includes('@')) {
+        await loginAdmin(cleanIdentity, passwordInput);
+        resetLocalState();
+        setIdentityInput('');
+        return;
+      }
+
       if (emailMode === 'signup') {
-        await signUpWithEmail(nameInput.trim(), cleanEmail, passwordInput);
+        if (!cleanIdentity.includes('@')) {
+          setError('Please enter a valid email address to create an account.');
+          return;
+        }
+        await signUpWithEmail(nameInput.trim(), cleanIdentity, passwordInput);
       } else {
-        await signInWithEmail(cleanEmail, passwordInput);
+        await signInWithEmail(cleanIdentity, passwordInput);
       }
       resetLocalState();
       setIdentityInput('');
       setNameInput('');
     } catch (err) {
+      if (err instanceof AdminAuthError && err.code === 'SETUP_REQUIRED') {
+        setSetupRequiredMode(true);
+        setConfirmPassInput('');
+        setError('Set and confirm a password (8+ characters) to finish first-time setup.');
+        return;
+      }
       setError(formatFriendlyAuthError(err));
     } finally {
       setLoading(false);
@@ -265,7 +308,7 @@ export const AuthModal: React.FC = () => {
               }`}
             >
               <Mail className="w-3.5 h-3.5" />
-              Email
+              Email / ID
             </button>
           </div>
 
@@ -372,23 +415,25 @@ export const AuthModal: React.FC = () => {
             </>
           )}
 
-          {/* Email Form (Customer Accounts Only) */}
+          {/* Email / ID Form */}
           {tab === 'email' && (
-            <form onSubmit={(e) => void handleEmailSubmit(e)} className="space-y-3.5">
-              <div className="flex items-center justify-end text-xs">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setEmailMode((m) => (m === 'signin' ? 'signup' : 'signin'));
-                    setError(null);
-                  }}
-                  className="font-medium text-[#C2410C] hover:underline cursor-pointer"
-                >
-                  {emailMode === 'signin' ? 'New here? Create account' : 'Already have an account? Sign in'}
-                </button>
-              </div>
+            <form onSubmit={(e) => void handleEmailOrIdSubmit(e)} className="space-y-3.5">
+              {!setupRequiredMode && (
+                <div className="flex items-center justify-end text-xs">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEmailMode((m) => (m === 'signin' ? 'signup' : 'signin'));
+                      setError(null);
+                    }}
+                    className="font-medium text-[#C2410C] hover:underline cursor-pointer"
+                  >
+                    {emailMode === 'signin' ? 'New here? Create account' : 'Already have an account? Sign in'}
+                  </button>
+                </div>
+              )}
 
-              {emailMode === 'signup' && (
+              {emailMode === 'signup' && !setupRequiredMode && (
                 <div>
                   <label htmlFor="auth-name" className="block text-xs font-medium text-[#44403C] mb-1">
                     Full Name
@@ -407,17 +452,18 @@ export const AuthModal: React.FC = () => {
 
               <div>
                 <label htmlFor="auth-identity" className="block text-xs font-medium text-[#44403C] mb-1">
-                  Email Address
+                  {emailMode === 'signup' ? 'Email Address' : 'Email or ID'}
                 </label>
                 <input
                   id="auth-identity"
-                  type="email"
+                  type="text"
                   required
-                  autoComplete="email"
+                  autoComplete="username"
+                  disabled={setupRequiredMode}
                   value={identityInput}
                   onChange={(e) => setIdentityInput(e.target.value)}
-                  placeholder="you@example.com"
-                  className="w-full h-11 px-3.5 rounded-xl border border-[#D6D3CD] bg-white text-sm focus:outline-none focus:ring-2 focus:ring-[#C2410C]/25 focus:border-[#C2410C]"
+                  placeholder={emailMode === 'signup' ? 'you@example.com' : 'you@example.com'}
+                  className="w-full h-11 px-3.5 rounded-xl border border-[#D6D3CD] bg-white text-sm disabled:bg-[#F2F0EC] focus:outline-none focus:ring-2 focus:ring-[#C2410C]/25 focus:border-[#C2410C]"
                 />
               </div>
 
@@ -429,13 +475,31 @@ export const AuthModal: React.FC = () => {
                   id="auth-password"
                   type="password"
                   required
-                  autoComplete={emailMode === 'signup' ? 'new-password' : 'current-password'}
+                  autoComplete={emailMode === 'signup' || setupRequiredMode ? 'new-password' : 'current-password'}
                   value={passwordInput}
                   onChange={(e) => setPasswordInput(e.target.value)}
                   placeholder="••••••••"
                   className="w-full h-11 px-3.5 rounded-xl border border-[#D6D3CD] bg-white text-sm focus:outline-none focus:ring-2 focus:ring-[#C2410C]/25 focus:border-[#C2410C]"
                 />
               </div>
+
+              {setupRequiredMode && (
+                <div>
+                  <label htmlFor="auth-password-confirm" className="block text-xs font-medium text-[#44403C] mb-1">
+                    Confirm Password
+                  </label>
+                  <input
+                    id="auth-password-confirm"
+                    type="password"
+                    required
+                    autoComplete="new-password"
+                    value={confirmPassInput}
+                    onChange={(e) => setConfirmPassInput(e.target.value)}
+                    placeholder="Re-enter password"
+                    className="w-full h-11 px-3.5 rounded-xl border border-[#D6D3CD] bg-white text-sm focus:outline-none focus:ring-2 focus:ring-[#C2410C]/25 focus:border-[#C2410C]"
+                  />
+                </div>
+              )}
 
               {error && (
                 <p role="alert" className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2">
@@ -450,9 +514,11 @@ export const AuthModal: React.FC = () => {
               >
                 {loading
                   ? 'Please wait…'
-                  : emailMode === 'signup'
-                    ? 'Create Account'
-                    : 'Sign In'}
+                  : setupRequiredMode
+                    ? 'Confirm & Sign In'
+                    : emailMode === 'signup'
+                      ? 'Create Account'
+                      : 'Sign In'}
               </button>
             </form>
           )}
