@@ -607,7 +607,10 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         code?: string;
       }>(res);
       if (!data) {
-        throw new AdminAuthError('Admin setup API returned an unexpected response.', res.status);
+        throw new AdminAuthError(
+          `Admin setup API returned an unexpected response (HTTP ${res.status}).`,
+          res.status,
+        );
       }
       if (!res.ok || !data.token || !data.user) {
         throw new AdminAuthError(data.error || 'Could not complete owner setup.', res.status, data.code);
@@ -635,7 +638,10 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         code?: string;
       }>(res);
       if (!data) {
-        throw new AdminAuthError('Admin login API returned an unexpected response.', res.status);
+        throw new AdminAuthError(
+          `Admin login API returned an unexpected response (HTTP ${res.status}).`,
+          res.status,
+        );
       }
       if (!res.ok || !data.token || !data.user) {
         throw new AdminAuthError(data.error || 'Invalid sign-in credentials.', res.status, data.code);

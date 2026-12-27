@@ -5,8 +5,8 @@ import {
   DEFAULT_SETTINGS,
   DEMO_COUPONS,
   DEMO_MENU_ITEMS,
-} from '../src/data/seedData';
-import type { Coupon, MenuItem, StaffMember, StaffRole, StoreSettings } from '../src/types/index';
+} from '../src/data/seedData.ts';
+import type { Coupon, MenuItem, StaffMember, StaffRole, StoreSettings } from '../src/types/index.ts';
 
 // Ephemeral fallback when SESSION_SECRET is unset (never hardcoded).
 const EPHEMERAL_SESSION_SECRET = crypto.randomBytes(32).toString('hex');
@@ -362,7 +362,25 @@ export function createApiApp() {
   const app = express();
   app.set('trust proxy', 1);
   app.disable('x-powered-by');
-  app.use(express.json({ limit: '512kb' }));
+  const jsonParser = express.json({ limit: '512kb' });
+  app.use((req, res, next) => {
+    // Vercel serverless runtime may pre-parse req.body before Express executes.
+    const existingBody = (req as Request & { body?: unknown }).body;
+    if (existingBody !== undefined && existingBody !== null && typeof existingBody === 'object' && !Buffer.isBuffer(existingBody)) {
+      next();
+      return;
+    }
+    if (typeof existingBody === 'string') {
+      try {
+        (req as Request & { body?: unknown }).body = existingBody.trim() ? JSON.parse(existingBody) : {};
+        next();
+      } catch {
+        res.status(400).json({ error: 'Invalid JSON request body.' });
+      }
+      return;
+    }
+    jsonParser(req, res, next);
+  });
 
   // Basic security headers (no X-Frame-Options to preserve preview iframe)
   app.use((_req, res, next) => {
@@ -711,7 +729,9 @@ export function createApiApp() {
 
   // Ensure JSON body parse errors and unexpected server errors return JSON
   app.use((err: unknown, req: Request, res: Response, next: NextFunction) => {
-    if (!req.path.startsWith('/api')) {
+    const isApiRequest =
+      req.path.startsWith('/api') || (req.originalUrl || '').startsWith('/api');
+    if (!isApiRequest) {
       next(err);
       return;
     }
@@ -720,7 +740,9 @@ export function createApiApp() {
       return;
     }
     console.error('API error:', err);
-    res.status(500).json({ error: 'Internal server error.' });
+    if (!res.headersSent) {
+      res.status(500).json({ error: 'Internal server error.' });
+    }
   });
 
   return app;
