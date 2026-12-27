@@ -27,10 +27,19 @@ function readIntroSeen(): boolean {
   }
 }
 
+function isAdminPath(): boolean {
+  try {
+    const path = window.location.pathname || '/';
+    return path === '/admin' || path.startsWith('/admin/');
+  } catch {
+    return false;
+  }
+}
+
 function AppShell() {
   const { authReady, settings, adminToken, toast } = useStore();
-  const [view, setView] = useState<'store' | 'admin'>('store');
-  const [showIntro, setShowIntro] = useState<boolean>(() => !readIntroSeen());
+  const [view, setView] = useState<'store' | 'admin'>(() => (isAdminPath() ? 'admin' : 'store'));
+  const [showIntro, setShowIntro] = useState<boolean>(() => !isAdminPath() && !readIntroSeen());
 
   const handleIntroComplete = useCallback(() => {
     try {
@@ -41,14 +50,35 @@ function AppShell() {
     setShowIntro(false);
   }, []);
 
-  // Automatically enter management dashboard when a server-verified admin session is issued,
-  // and always return to the customer storefront when signed out.
+  const navigateToStorefront = useCallback(() => {
+    if (isAdminPath()) {
+      window.history.pushState(null, '', '/');
+    }
+    setView('store');
+  }, []);
+
+  // Sync browser Back/Forward navigation between storefront (/) and management portal (/admin).
+  useEffect(() => {
+    const handlePopState = () => {
+      if (isAdminPath()) {
+        setView('admin');
+        setShowIntro(false);
+      } else {
+        setView('store');
+      }
+    };
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, []);
+
+  // Automatically navigate to /admin when a server-verified admin/staff session is issued.
   useEffect(() => {
     if (adminToken) {
+      if (!isAdminPath()) {
+        window.history.pushState(null, '', '/admin');
+      }
       setView('admin');
       setShowIntro(false);
-    } else {
-      setView('store');
     }
   }, [adminToken]);
 
@@ -65,13 +95,13 @@ function AppShell() {
 
   return (
     <>
-      {adminToken && view === 'admin' ? (
-        <ManagementDashboard onBackToStorefront={() => setView('store')} />
+      {view === 'admin' ? (
+        <ManagementDashboard onBackToStorefront={navigateToStorefront} />
       ) : (
         <CustomerHome onReplayIntro={() => setShowIntro(true)} />
       )}
 
-      {showIntro && !(adminToken && view === 'admin') && (
+      {showIntro && view !== 'admin' && (
         <Suspense
           fallback={
             <div className="fixed inset-0 z-50 bg-[#121110]" aria-hidden="true" />
