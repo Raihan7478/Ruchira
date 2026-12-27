@@ -8,9 +8,10 @@ import { DishVisual } from './DishVisual.tsx';
 interface ItemCustomizerModalProps {
   item: MenuItem;
   onClose: () => void;
+  onOrderNow?: () => void;
 }
 
-export const ItemCustomizerModal: React.FC<ItemCustomizerModalProps> = ({ item, onClose }) => {
+export const ItemCustomizerModal: React.FC<ItemCustomizerModalProps> = ({ item, onClose, onOrderNow }) => {
   const { settings, language, t, addToCart, favourites, toggleFavourite } = useStore();
   const isFav = favourites.includes(item.id);
 
@@ -80,8 +81,7 @@ export const ItemCustomizerModal: React.FC<ItemCustomizerModalProps> = ({ item, 
     };
   }, [item, selected]);
 
-  const handleAdd = () => {
-    if (!item.available) return;
+  const commitItem = () => {
     addToCart({
       cartItemId: `${item.id}-${Date.now()}`,
       menuItemId: item.id,
@@ -95,7 +95,19 @@ export const ItemCustomizerModal: React.FC<ItemCustomizerModalProps> = ({ item, 
       specialInstructions: notes.trim() || undefined,
       allergens: combinedAllergens,
     });
+  };
+
+  const handleAdd = () => {
+    if (!item.available) return;
+    commitItem();
     onClose();
+  };
+
+  const handleOrderNow = () => {
+    if (!item.available) return;
+    commitItem();
+    onClose();
+    onOrderNow?.();
   };
 
   const displayTitle = language === 'bn' && item.nameBn ? item.nameBn : item.name;
@@ -289,36 +301,56 @@ export const ItemCustomizerModal: React.FC<ItemCustomizerModalProps> = ({ item, 
         </div>
 
         {/* Sticky Bottom CTA */}
-        <div className="shrink-0 border-t border-[#E7E5E0] bg-white px-5 py-4 pb-safe flex items-center gap-3">
-          <div className="inline-flex items-center border border-[#D6D3CD] rounded-xl overflow-hidden h-12 shrink-0">
+        <div className="shrink-0 border-t border-[#E7E5E0] bg-white px-4 sm:px-5 py-3.5 pb-safe flex flex-wrap sm:flex-nowrap items-center gap-2.5">
+          <div className="inline-flex items-center border border-[#D6D3CD] rounded-xl overflow-hidden h-11 shrink-0">
             <button
               type="button"
               onClick={() => setQuantity((q) => Math.max(1, q - 1))}
               aria-label="Decrease quantity"
-              className="w-11 h-12 flex items-center justify-center hover:bg-[#F2F0EC] text-[#1C1917] cursor-pointer"
+              className="w-10 h-11 flex items-center justify-center hover:bg-[#F2F0EC] text-[#1C1917] cursor-pointer"
             >
               <Minus className="w-4 h-4" />
             </button>
-            <span className="w-9 text-center font-mono tabular-nums text-sm font-semibold">{quantity}</span>
+            <span className="w-8 text-center font-mono tabular-nums text-sm font-semibold">{quantity}</span>
             <button
               type="button"
               onClick={() => setQuantity((q) => Math.min(20, q + 1))}
               aria-label="Increase quantity"
-              className="w-11 h-12 flex items-center justify-center hover:bg-[#F2F0EC] text-[#1C1917] cursor-pointer"
+              className="w-10 h-11 flex items-center justify-center hover:bg-[#F2F0EC] text-[#1C1917] cursor-pointer"
             >
               <Plus className="w-4 h-4" />
             </button>
           </div>
 
-          <button
-            type="button"
-            disabled={!item.available}
-            onClick={handleAdd}
-            className="flex-1 h-12 rounded-xl bg-[#C2410C] hover:bg-[#9A3412] disabled:bg-[#D6D3CD] disabled:text-[#78716C] text-white text-sm font-semibold flex items-center justify-between px-5 transition-colors cursor-pointer"
-          >
-            <span>{item.available ? t('addToCart') : t('unavailable')}</span>
-            <span className="font-mono tabular-nums">{formatMoney(lineTotal, settings.currencySymbol)}</span>
-          </button>
+          {item.available ? (
+            <div className="flex-1 flex items-center gap-2 min-w-[200px]">
+              <button
+                type="button"
+                onClick={handleAdd}
+                className="flex-1 h-11 rounded-xl border-2 border-[#C2410C] text-[#C2410C] hover:bg-[#C2410C]/5 text-xs sm:text-sm font-semibold px-3 transition-colors whitespace-nowrap cursor-pointer"
+              >
+                {t('addToCart')}
+              </button>
+              <button
+                type="button"
+                onClick={handleOrderNow}
+                className="flex-1 h-11 rounded-xl bg-[#C2410C] hover:bg-[#9A3412] text-white text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 px-3 transition-colors whitespace-nowrap cursor-pointer"
+              >
+                <span>{t('orderNow')}</span>
+                <span className="font-mono tabular-nums text-xs opacity-95">
+                  {formatMoney(lineTotal, settings.currencySymbol)}
+                </span>
+              </button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              disabled
+              className="flex-1 h-11 rounded-xl bg-[#F2F0EC] text-[#78716C] text-sm font-semibold cursor-not-allowed"
+            >
+              {t('unavailable')}
+            </button>
+          )}
         </div>
       </div>
     </div>

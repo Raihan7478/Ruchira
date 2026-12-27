@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useEffect, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useState } from 'react';
 import { ErrorBoundary } from './components/ErrorBoundary.tsx';
 import { OfflineIndicator } from './components/PWAInstallButton.tsx';
 import { CustomerHome } from './components/CustomerHome.tsx';
@@ -11,15 +11,42 @@ import { ManagementDashboard } from './components/ManagementDashboard.tsx';
 import { AuthModal } from './components/AuthModal.tsx';
 import { StoreProvider, useStore } from './context/StoreContext.tsx';
 
+const BurgerIntroOverlay = lazy(() =>
+  import('./components/BurgerIntroOverlay.tsx').then((m) => ({
+    default: m.BurgerIntroOverlay,
+  })),
+);
+
+const INTRO_SESSION_KEY = 'ruchira_intro_seen_v1';
+
+function readIntroSeen(): boolean {
+  try {
+    return window.sessionStorage.getItem(INTRO_SESSION_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
 function AppShell() {
   const { authReady, settings, adminToken, toast } = useStore();
   const [view, setView] = useState<'store' | 'admin'>('store');
+  const [showIntro, setShowIntro] = useState<boolean>(() => !readIntroSeen());
+
+  const handleIntroComplete = useCallback(() => {
+    try {
+      window.sessionStorage.setItem(INTRO_SESSION_KEY, '1');
+    } catch {
+      // Ignore sessionStorage restrictions in private browsing modes
+    }
+    setShowIntro(false);
+  }, []);
 
   // Automatically enter management dashboard when a server-verified admin session is issued,
   // and always return to the customer storefront when signed out.
   useEffect(() => {
     if (adminToken) {
       setView('admin');
+      setShowIntro(false);
     } else {
       setView('store');
     }
@@ -41,7 +68,20 @@ function AppShell() {
       {adminToken && view === 'admin' ? (
         <ManagementDashboard onBackToStorefront={() => setView('store')} />
       ) : (
-        <CustomerHome />
+        <CustomerHome onReplayIntro={() => setShowIntro(true)} />
+      )}
+
+      {showIntro && !(adminToken && view === 'admin') && (
+        <Suspense
+          fallback={
+            <div className="fixed inset-0 z-50 bg-[#121110]" aria-hidden="true" />
+          }
+        >
+          <BurgerIntroOverlay
+            brandName={settings.brandName}
+            onComplete={handleIntroComplete}
+          />
+        </Suspense>
       )}
 
       <AuthModal />

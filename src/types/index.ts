@@ -1,4 +1,4 @@
-export type LanguageCode = 'en' | 'bn';
+export type LanguageCode = 'en' | 'bn' | 'hi' | 'ta' | 'te' | 'mr';
 
 export type OrderStatus =
   | 'received'

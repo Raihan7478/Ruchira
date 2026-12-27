@@ -20,7 +20,7 @@ import {
   YAxis,
 } from 'recharts';
 import { useStore } from '../context/StoreContext.tsx';
-import { formatMoney } from '../i18n/translations.ts';
+import { LANGUAGE_OPTIONS, formatMoney } from '../i18n/translations.ts';
 import type {
   Category,
   Coupon,
@@ -1050,8 +1050,11 @@ export const AdminSettingsPanel: React.FC = () => {
         <div>
           <label className="block text-xs font-medium text-slate-700 mb-1">Default Language</label>
           <select value={draft.language} onChange={(e) => setDraft({ ...draft, language: e.target.value as LanguageCode })} className="w-full h-10 px-3 rounded-lg border border-slate-300 text-sm">
-            <option value="en">English (EN)</option>
-            <option value="bn">Bengali — বাংলা (BN)</option>
+            {LANGUAGE_OPTIONS.map((opt) => (
+              <option key={opt.code} value={opt.code}>
+                {opt.label} — {opt.nativeLabel} ({opt.code.toUpperCase()})
+              </option>
+            ))}
           </select>
         </div>
         <div className="sm:col-span-2">

@@ -3,15 +3,18 @@ import { CheckCircle2, Info, Minus, Plus, ShoppingBag, Trash2, X } from 'lucide-
 import { useStore } from '../context/StoreContext.tsx';
 import { formatMoney } from '../i18n/translations.ts';
 import type { Order } from '../types/index.ts';
+import { extractIndianDigits, isValidIndianMobile, toIndianE164 } from '../utils/phone.ts';
 
 interface CartCheckoutDrawerProps {
   open: boolean;
+  initialStep?: 'cart' | 'checkout';
   onClose: () => void;
   onOrderConfirmed: (order: Order) => void;
 }
 
 export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
   open,
+  initialStep = 'cart',
   onClose,
   onOrderConfirmed,
 }) => {
@@ -43,7 +46,7 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
 
   const defaultAddr = addresses.find((a) => a.isDefault) || addresses[0];
   const [customerName, setCustomerName] = useState(customerProfile?.displayName || '');
-  const [customerPhone, setCustomerPhone] = useState(customerProfile?.phone || '');
+  const [customerPhone, setCustomerPhone] = useState(extractIndianDigits(customerProfile?.phone || ''));
   const [deliveryAddress, setDeliveryAddress] = useState(
     defaultAddr ? `${defaultAddr.street}, ${defaultAddr.area}` : '',
   );
@@ -54,7 +57,7 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
   useEffect(() => {
     if (customerProfile) {
       if (!customerName && customerProfile.displayName) setCustomerName(customerProfile.displayName);
-      if (!customerPhone && customerProfile.phone) setCustomerPhone(customerProfile.phone);
+      if (!customerPhone && customerProfile.phone) setCustomerPhone(extractIndianDigits(customerProfile.phone));
     }
   }, [customerProfile]);
 
@@ -63,6 +66,17 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
       setDeliveryAddress(`${defaultAddr.street}, ${defaultAddr.area}`);
     }
   }, [defaultAddr]);
+
+  useEffect(() => {
+    if (open) {
+      setSubmitError(null);
+      if (initialStep === 'checkout' && cart.length > 0 && firebaseUser) {
+        setStep('checkout');
+      } else {
+        setStep('cart');
+      }
+    }
+  }, [open, initialStep]);
 
   if (!open) return null;
 
@@ -91,8 +105,8 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
       setSubmitError('Please enter your name for the order.');
       return;
     }
-    if (!customerPhone.trim()) {
-      setSubmitError('Please provide a contact phone number (placeholder ok in demo).');
+    if (!isValidIndianMobile(customerPhone)) {
+      setSubmitError('Please enter a valid 10-digit Indian mobile number starting with 6–9.');
       return;
     }
     if (fulfillmentType === 'delivery' && !deliveryAddress.trim()) {
@@ -104,7 +118,7 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
     try {
       const order = await placeOrder({
         customerName: customerName.trim(),
-        customerPhone: customerPhone.trim(),
+        customerPhone: toIndianE164(customerPhone),
         deliveryAddress: deliveryAddress.trim(),
       });
       setConfirmedOrder(order);
@@ -410,17 +424,24 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
 
               <div>
                 <label htmlFor="chk-phone" className="block text-xs font-medium text-[#44403C] mb-1">
-                  Contact Phone
+                  Indian Mobile Number (+91)
                 </label>
-                <input
-                  id="chk-phone"
-                  type="tel"
-                  required
-                  value={customerPhone}
-                  onChange={(e) => setCustomerPhone(e.target.value)}
-                  placeholder="+91 98XXXXXXXX"
-                  className="w-full h-11 px-3.5 rounded-lg border border-[#D6D3CD] bg-[#FAF9F6] text-sm focus:outline-none focus:ring-2 focus:ring-[#C2410C]/30"
-                />
+                <div className="flex">
+                  <span className="inline-flex items-center px-3 rounded-l-lg border border-r-0 border-[#D6D3CD] bg-[#F2F0EC] font-mono text-sm text-[#44403C]">
+                    +91
+                  </span>
+                  <input
+                    id="chk-phone"
+                    type="tel"
+                    inputMode="numeric"
+                    maxLength={10}
+                    required
+                    value={customerPhone}
+                    onChange={(e) => setCustomerPhone(e.target.value.replace(/\D/g, '').slice(0, 10))}
+                    placeholder="98XXXXXXXX"
+                    className="flex-1 h-11 px-3.5 rounded-r-lg border border-[#D6D3CD] bg-[#FAF9F6] font-mono text-sm focus:outline-none focus:ring-2 focus:ring-[#C2410C]/30"
+                  />
+                </div>
               </div>
 
               {fulfillmentType === 'delivery' ? (
@@ -489,7 +510,7 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
                     return;
                   }
                   if (!customerName && customerProfile?.displayName) setCustomerName(customerProfile.displayName);
-                  if (!customerPhone && customerProfile?.phone) setCustomerPhone(customerProfile.phone);
+                  if (!customerPhone && customerProfile?.phone) setCustomerPhone(extractIndianDigits(customerProfile.phone));
                   setStep('checkout');
                 }}
                 className="w-full h-12 rounded-xl bg-[#C2410C] hover:bg-[#9A3412] text-white text-sm font-semibold flex items-center justify-between px-5 transition-colors cursor-pointer"

@@ -188,7 +188,23 @@ function round2(n: number): number {
   return Math.round((n + Number.EPSILON) * 100) / 100;
 }
 
+async function safeReadJson<T = Record<string, unknown>>(res: Response): Promise<T | null> {
+  const text = await res.text();
+  if (!text) return null;
+  try {
+    return JSON.parse(text) as T;
+  } catch {
+    return null;
+  }
+}
+
 const LOCAL_CART_KEY = 'ruchira_cart_v1';
+const LOCAL_LANG_KEY = 'ruchira_lang_v1';
+const VALID_LANGS: LanguageCode[] = ['en', 'bn', 'hi', 'ta', 'te', 'mr'];
+
+function parseLanguage(value: unknown): LanguageCode {
+  return VALID_LANGS.includes(value as LanguageCode) ? (value as LanguageCode) : 'en';
+}
 
 export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [authReady, setAuthReady] = useState(false);
@@ -217,7 +233,15 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   // Store state (hydrated with initial Ruchira catalog + Firestore sync when authenticated)
   const [settings, setSettings] = useState<StoreSettings>(DEFAULT_SETTINGS);
-  const [language, setLanguageState] = useState<LanguageCode>('en');
+  const [language, setLanguageState] = useState<LanguageCode>(() => {
+    try {
+      const saved = localStorage.getItem(LOCAL_LANG_KEY);
+      if (saved) return parseLanguage(saved);
+    } catch {
+      // ignore storage errors
+    }
+    return 'en';
+  });
   const [categories, setCategories] = useState<Category[]>(DEMO_CATEGORIES);
   const [menuItems, setMenuItems] = useState<MenuItem[]>(DEMO_MENU_ITEMS);
   const [coupons, setCoupons] = useState<Coupon[]>(DEMO_COUPONS);
@@ -267,8 +291,14 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   );
 
   const setLanguage = useCallback((lang: LanguageCode) => {
-    setLanguageState(lang);
-    setSettings((prev) => ({ ...prev, language: lang }));
+    const valid = parseLanguage(lang);
+    setLanguageState(valid);
+    setSettings((prev) => ({ ...prev, language: valid }));
+    try {
+      localStorage.setItem(LOCAL_LANG_KEY, valid);
+    } catch {
+      // ignore storage errors
+    }
   }, []);
 
   // Fetch server config status
@@ -276,7 +306,8 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     try {
       const res = await fetch('/api/config/status');
       if (!res.ok) return null;
-      const data = (await res.json()) as AdminAuthStatus;
+      const data = await safeReadJson<AdminAuthStatus>(res);
+      if (!data) return null;
       setAdminAuthStatus(data);
       return data;
     } catch {
@@ -300,17 +331,21 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           const snap = await getDoc(profileRef);
           if (snap.exists()) {
             const data = snap.data();
+            const profLang = parseLanguage(data.preferredLanguage);
             setCustomerProfile({
               uid: user.uid,
               displayName: String(data.displayName || fallbackName),
               email: String(data.email || (user.email ?? '')),
               phone: data.phone ? String(data.phone) : user.phoneNumber || undefined,
               role: data.role === 'admin' ? 'admin' : 'customer',
-              preferredLanguage: data.preferredLanguage === 'bn' ? 'bn' : 'en',
+              preferredLanguage: profLang,
               dietaryNote: data.dietaryNote ? String(data.dietaryNote) : undefined,
               createdAt: data.createdAt?.toDate?.()?.toISOString?.() || new Date().toISOString(),
               updatedAt: data.updatedAt?.toDate?.()?.toISOString?.() || new Date().toISOString(),
             });
+            if (data.preferredLanguage) {
+              setLanguage(profLang);
+            }
           } else {
             const newProfile = {
               uid: user.uid,
@@ -564,8 +599,19 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ identifier, displayName, password }),
       });
-      const data = await res.json();
-      if (!res.ok) throw new AdminAuthError(data.error || 'Could not complete owner setup.', res.status, data.code);
+      const data = await safeReadJson<{
+        token?: string;
+        user?: ManagementUser;
+        status?: AdminAuthStatus;
+        error?: string;
+        code?: string;
+      }>(res);
+      if (!data) {
+        throw new AdminAuthError('Admin setup API returned an unexpected response.', res.status);
+      }
+      if (!res.ok || !data.token || !data.user) {
+        throw new AdminAuthError(data.error || 'Could not complete owner setup.', res.status, data.code);
+      }
       setAdminToken(data.token);
       setAdminUser(data.user);
       if (data.status) setAdminAuthStatus(data.status);
@@ -582,8 +628,18 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ identifier, password }),
       });
-      const data = await res.json();
-      if (!res.ok) throw new AdminAuthError(data.error || 'Invalid sign-in credentials.', res.status, data.code);
+      const data = await safeReadJson<{
+        token?: string;
+        user?: ManagementUser;
+        error?: string;
+        code?: string;
+      }>(res);
+      if (!data) {
+        throw new AdminAuthError('Admin login API returned an unexpected response.', res.status);
+      }
+      if (!res.ok || !data.token || !data.user) {
+        throw new AdminAuthError(data.error || 'Invalid sign-in credentials.', res.status, data.code);
+      }
       setAdminToken(data.token);
       setAdminUser(data.user);
       closeAuthModal();

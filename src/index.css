@@ -36,10 +36,216 @@
   scrollbar-width: none;
 }
 
+/* === Animated Header Background & Floating Orbs === */
+@keyframes ruchiraHeaderGradient {
+  0% { background-position: 0% 50%; }
+  50% { background-position: 100% 50%; }
+  100% { background-position: 0% 50%; }
+}
+
+@keyframes ruchiraOrbFloatA {
+  0%, 100% { transform: translate(0px, 0px) scale(1); }
+  50% { transform: translate(28px, -10px) scale(1.12); }
+}
+
+@keyframes ruchiraOrbFloatB {
+  0%, 100% { transform: translate(0px, 0px) scale(1); }
+  50% { transform: translate(-26px, 8px) scale(1.15); }
+}
+
+.ruchira-header-bg {
+  background: linear-gradient(120deg, #fff3e3 0%, #fde6cb 28%, #fbfaf7 54%, #e6f4ea 78%, #ffedd5 100%);
+  background-size: 260% 260%;
+  animation: ruchiraHeaderGradient 12s ease-in-out infinite;
+}
+
+.ruchira-orb-a {
+  animation: ruchiraOrbFloatA 9s ease-in-out infinite;
+}
+
+.ruchira-orb-b {
+  animation: ruchiraOrbFloatB 11s ease-in-out infinite;
+}
+
+/* === Subtle Cart badge pop when items change === */
+@keyframes ruchiraCartPop {
+  0% { transform: scale(1); }
+  35% { transform: scale(1.14); }
+  65% { transform: scale(0.96); }
+  100% { transform: scale(1); }
+}
+
+.ruchira-cart-pop {
+  animation: ruchiraCartPop 0.38s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* === Scene 1: Hungry Belly -> Ruchira Bowl -> Bodybuilder (5.5s cycle) === */
+@keyframes ruchiraFatCycle {
+  0% { opacity: 0; transform: translateX(-22px); }
+  10%, 34% { opacity: 1; transform: translateX(0px); }
+  48% { opacity: 1; transform: translateX(112px) scale(0.92); }
+  55%, 100% { opacity: 0; transform: translateX(120px) scale(0.5); }
+}
+
+@keyframes ruchiraFootBob {
+  0%, 100% { transform: translateY(0px); }
+  50% { transform: translateY(-2.5px); }
+}
+
+@keyframes ruchiraBowlSlide {
+  0%, 12% { opacity: 0; transform: translateX(48px); }
+  22%, 47% { opacity: 1; transform: translateX(0px); }
+  54%, 100% { opacity: 0; transform: translateX(16px) scale(0.82); }
+}
+
+@keyframes ruchiraPoofBurst {
+  0%, 49% { opacity: 0; transform: scale(0.35); }
+  56% { opacity: 1; transform: scale(1.2); }
+  64%, 100% { opacity: 0; transform: scale(1.55); }
+}
+
+@keyframes ruchiraHeroCycle {
+  0%, 53% { opacity: 0; transform: scale(0.58); }
+  62%, 94% { opacity: 1; transform: scale(1); }
+  100% { opacity: 1; transform: scale(1); }
+}
+
+@keyframes ruchiraFlexPulse {
+  0%, 100% { transform: translateY(0px); }
+  50% { transform: translateY(-1.8px); }
+}
+
+/* === Scene 2: Ruchira Express Delivery Scooter + Banner === */
+@keyframes ruchiraScooterRide {
+  0% { transform: translateX(-115px); opacity: 0.2; }
+  12%, 82% { opacity: 1; }
+  50% { transform: translateX(10px); }
+  100% { transform: translateX(130px); opacity: 0.25; }
+}
+
+@keyframes ruchiraWheelSpin {
+  0%, 100% { transform: translateY(0px); }
+  50% { transform: translateY(-1.2px); }
+}
+
+@keyframes ruchiraBannerWave {
+  0%, 100% { transform: skewY(0deg); }
+  50% { transform: skewY(-2.5deg); }
+}
+
+/* === Scene 3: Chef Wok Flame & Veggie Toss === */
+@keyframes ruchiraWokToss {
+  0%, 100% { transform: rotate(0deg) translateY(0px); }
+  35% { transform: rotate(-10deg) translateY(-2.5px); }
+  60% { transform: rotate(4deg) translateY(1px); }
+}
+
+@keyframes ruchiraVeggieArc {
+  0%, 100% { transform: translateY(0px) scale(0.95); opacity: 0.9; }
+  45% { transform: translateY(-13px) scale(1.08); opacity: 1; }
+}
+
+@keyframes ruchiraFlameFlicker {
+  0%, 100% { transform: scaleY(1); opacity: 0.9; }
+  50% { transform: scaleY(1.25); opacity: 1; }
+}
+
+@keyframes ruchiraSceneEnter {
+  0% { opacity: 0; transform: translateY(4px) scale(0.97); }
+  100% { opacity: 1; transform: translateY(0px) scale(1); }
+}
+
+.ruchira-scene-enter {
+  animation: ruchiraSceneEnter 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.ruchira-fat-actor {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: ruchiraFatCycle 5.5s ease-in-out both;
+}
+
+.ruchira-foot-l {
+  animation: ruchiraFootBob 0.38s ease-in-out infinite;
+}
+
+.ruchira-foot-r {
+  animation: ruchiraFootBob 0.38s ease-in-out 0.19s infinite;
+}
+
+.ruchira-bowl-actor {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: ruchiraBowlSlide 5.5s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.ruchira-poof {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: ruchiraPoofBurst 5.5s ease-out both;
+}
+
+.ruchira-hero-actor {
+  transform-box: fill-box;
+  transform-origin: center bottom;
+  animation: ruchiraHeroCycle 5.5s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.ruchira-flex-l {
+  animation: ruchiraFlexPulse 0.6s ease-in-out infinite;
+}
+
+.ruchira-flex-r {
+  animation: ruchiraFlexPulse 0.6s ease-in-out 0.14s infinite;
+}
+
+.ruchira-scooter-actor {
+  animation: ruchiraScooterRide 5.2s cubic-bezier(0.32, 0.08, 0.24, 1) infinite;
+}
+
+.ruchira-scooter-bob {
+  animation: ruchiraWheelSpin 0.25s ease-in-out infinite;
+}
+
+.ruchira-banner-wave {
+  transform-box: fill-box;
+  transform-origin: left center;
+  animation: ruchiraBannerWave 0.7s ease-in-out infinite;
+}
+
+.ruchira-wok-arm {
+  transform-box: fill-box;
+  transform-origin: left center;
+  animation: ruchiraWokToss 1.3s ease-in-out infinite;
+}
+
+.ruchira-veggie-arc {
+  animation: ruchiraVeggieArc 1.3s ease-in-out infinite;
+}
+
+.ruchira-veggie-arc-delay {
+  animation: ruchiraVeggieArc 1.3s ease-in-out 0.22s infinite;
+}
+
+.ruchira-flame {
+  transform-box: fill-box;
+  transform-origin: center bottom;
+  animation: ruchiraFlameFlicker 0.45s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
+  }
+  .ruchira-fat-actor,
+  .ruchira-poof {
+    opacity: 0 !important;
+  }
+  .ruchira-hero-actor,
+  .ruchira-scooter-actor {
+    opacity: 1 !important;
+    transform: none !important;
   }
 }

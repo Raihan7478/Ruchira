@@ -1,20 +1,30 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   CalendarCheck,
   Clock,
   Heart,
   Home,
+  Minus,
+  Play,
+  Plus,
   Search,
   ShoppingBag,
-  Tag,
+  SlidersHorizontal,
   User,
   UtensilsCrossed,
+  X,
+  Zap,
 } from 'lucide-react';
 import { useStore } from '../context/StoreContext.tsx';
 import { formatMoney } from '../i18n/translations.ts';
 import type { MenuItem } from '../types/index.ts';
+import { buildDefaultCartItem } from '../utils/cartItem.ts';
+import { CategoryFilterBar } from './CategoryFilterBar.tsx';
 import { DishVisual } from './DishVisual.tsx';
+import { HeroOffersCarousel } from './HeroOffersCarousel.tsx';
 import { PWAInstallButton } from './PWAInstallButton.tsx';
+import { RuchiraLogo } from './RuchiraLogo.tsx';
+import { RuchiraMascotStory } from './RuchiraMascotStory.tsx';
 import { ItemCustomizerModal } from './ItemCustomizerModal.tsx';
 import { CartCheckoutDrawer } from './CartCheckoutDrawer.tsx';
 import { MealPlansView } from './MealPlansView.tsx';
@@ -22,16 +32,21 @@ import { CustomerAccountView } from './CustomerAccountView.tsx';
 
 type CustomerRoute = 'home' | 'plans' | 'orders' | 'account';
 
-export const CustomerHome: React.FC = () => {
+interface CustomerHomeProps {
+  onReplayIntro?: () => void;
+}
+
+export const CustomerHome: React.FC<CustomerHomeProps> = ({ onReplayIntro }) => {
   const {
     settings,
     language,
-    setLanguage,
     t,
     categories,
     menuItems,
     coupons,
     cart,
+    addToCart,
+    updateCartQty,
     favourites,
     toggleFavourite,
     showToast,
@@ -44,8 +59,260 @@ export const CustomerHome: React.FC = () => {
   const [searchQuery, setSearchQuery] = useState('');
   const [activeDish, setActiveDish] = useState<MenuItem | null>(null);
   const [cartOpen, setCartOpen] = useState(false);
+  const [cartInitialStep, setCartInitialStep] = useState<'cart' | 'checkout'>('cart');
+  const searchRowRef = useRef<HTMLDivElement | null>(null);
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const searchClearBtnRef = useRef<HTMLButtonElement | null>(null);
+  const navShadowOverlayRef = useRef<HTMLDivElement | null>(null);
+  const searchFocusedRef = useRef(false);
+  const revealSearchFnRef = useRef<(() => void) | null>(null);
+
+  const showSearchRow = route === 'home' || route === 'plans';
+
+  // Smooth scroll-linked search bar (glides proportionally with scroll, zero React re-renders)
+  useEffect(() => {
+    const row = searchRowRef.current;
+    if (!showSearchRow || !row) {
+      revealSearchFnRef.current = null;
+      return;
+    }
+
+    const reducedMotion =
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    let rowHeight = Math.max(1, row.offsetHeight || 61);
+    let lastY = Math.max(0, window.scrollY);
+    let targetOffset = Math.min(rowHeight, lastY);
+    let currentOffset = targetOffset;
+    let rafId = 0;
+    let lastTime = 0;
+
+    const applyVisuals = (offset: number) => {
+      const progress = Math.min(1, Math.max(0, offset / rowHeight));
+      const opacity = Math.max(0, 1 - Math.pow(progress, 1.35));
+      const fullyHidden = progress >= 0.98;
+
+      row.style.transform = `translate3d(0, ${(-offset).toFixed(2)}px, 0)`;
+      row.style.opacity = opacity.toFixed(3);
+      row.style.pointerEvents = fullyHidden ? 'none' : 'auto';
+      row.setAttribute('aria-hidden', fullyHidden ? 'true' : 'false');
+
+      const inputEl = searchInputRef.current;
+      if (inputEl) {
+        if (fullyHidden) {
+          inputEl.setAttribute('tabindex', '-1');
+        } else {
+          inputEl.removeAttribute('tabindex');
+        }
+      }
+
+      const clearEl = searchClearBtnRef.current;
+      if (clearEl) {
+        if (fullyHidden) {
+          clearEl.setAttribute('tabindex', '-1');
+        } else {
+          clearEl.removeAttribute('tabindex');
+        }
+      }
+
+      if (navShadowOverlayRef.current) {
+        navShadowOverlayRef.current.style.opacity = progress.toFixed(3);
+      }
+    };
+
+    const step = (now: number) => {
+      const dt = lastTime ? Math.min(0.05, (now - lastTime) / 1000) : 0.016;
+      lastTime = now;
+
+      if (reducedMotion) {
+        currentOffset = targetOffset;
+      } else {
+        // Exponential smoothing keeps trackpad scrubbing crisp and softens stepped mouse wheels
+        const factor = 1 - Math.exp(-dt * 12);
+        currentOffset += (targetOffset - currentOffset) * factor;
+      }
+
+      if (Math.abs(targetOffset - currentOffset) < 0.2) {
+        currentOffset = targetOffset;
+        applyVisuals(currentOffset);
+        rafId = 0;
+        lastTime = 0;
+        return;
+      }
+
+      applyVisuals(currentOffset);
+      rafId = window.requestAnimationFrame(step);
+    };
+
+    const scheduleStep = () => {
+      if (!rafId) {
+        lastTime = 0;
+        rafId = window.requestAnimationFrame(step);
+      }
+    };
+
+    const handleScroll = () => {
+      const currentY = Math.max(0, window.scrollY);
+      const delta = currentY - lastY;
+      lastY = currentY;
+
+      if (searchFocusedRef.current) {
+        targetOffset = 0;
+      } else if (currentY <= rowHeight) {
+        // Lock 1:1 near the top so returning to top always docks seamlessly at y=0
+        targetOffset = currentY;
+      } else {
+        targetOffset = Math.min(rowHeight, Math.max(0, targetOffset + delta));
+      }
+
+      scheduleStep();
+    };
+
+    const handleResize = () => {
+      rowHeight = Math.max(1, row.offsetHeight || 61);
+      targetOffset = Math.min(rowHeight, targetOffset);
+      currentOffset = Math.min(rowHeight, currentOffset);
+      applyVisuals(currentOffset);
+    };
+
+    revealSearchFnRef.current = () => {
+      targetOffset = 0;
+      scheduleStep();
+    };
+
+    applyVisuals(currentOffset);
+    window.addEventListener('scroll', handleScroll, { passive: true });
+    window.addEventListener('resize', handleResize, { passive: true });
+
+    return () => {
+      window.removeEventListener('scroll', handleScroll);
+      window.removeEventListener('resize', handleResize);
+      if (rafId) {
+        window.cancelAnimationFrame(rafId);
+      }
+      revealSearchFnRef.current = null;
+    };
+  }, [showSearchRow]);
 
   const cartCount = useMemo(() => cart.reduce((s, i) => s + i.quantity, 0), [cart]);
+
+  const getCartLinesForItem = (menuItemId: string) =>
+    cart.filter((line) => line.menuItemId === menuItemId);
+
+  const getItemCartQty = (menuItemId: string) =>
+    getCartLinesForItem(menuItemId).reduce((sum, line) => sum + line.quantity, 0);
+
+  const handleQuickAdd = (item: MenuItem) => {
+    if (!item.available) return;
+    addToCart(buildDefaultCartItem(item, language, 1));
+  };
+
+  const handleQuickIncrement = (item: MenuItem) => {
+    if (!item.available) return;
+    const lines = getCartLinesForItem(item.id);
+    if (lines.length > 0) {
+      updateCartQty(lines[lines.length - 1].cartItemId, 1);
+    } else {
+      addToCart(buildDefaultCartItem(item, language, 1));
+    }
+  };
+
+  const handleQuickDecrement = (item: MenuItem) => {
+    const lines = getCartLinesForItem(item.id);
+    if (lines.length > 0) {
+      updateCartQty(lines[lines.length - 1].cartItemId, -1);
+    }
+  };
+
+  const openCartDrawer = (step: 'cart' | 'checkout' = 'cart') => {
+    setCartInitialStep(step);
+    setCartOpen(true);
+  };
+
+  const handleDirectOrder = (item: MenuItem) => {
+    if (!item.available) return;
+    if (getItemCartQty(item.id) === 0) {
+      addToCart(buildDefaultCartItem(item, language, 1));
+    }
+    openCartDrawer('checkout');
+  };
+
+  const renderDishActions = (item: MenuItem) => {
+    const qtyInCart = getItemCartQty(item.id);
+    const hasCustomizations = item.customizationGroups.length > 0;
+
+    return (
+      <div className="mt-4 pt-3.5 border-t border-[#F2F0EC] space-y-2.5">
+        <div className="flex items-center justify-between gap-2">
+          <span className="font-mono tabular-nums text-base sm:text-lg font-bold text-[#1C1917]">
+            {formatMoney(item.basePrice, settings.currencySymbol)}
+          </span>
+          {hasCustomizations && item.available && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setActiveDish(item);
+              }}
+              className="inline-flex items-center gap-1 text-[11px] font-medium text-[#78716C] hover:text-[#C2410C] transition-colors cursor-pointer"
+            >
+              <SlidersHorizontal className="w-3 h-3" />
+              <span>{t('customizable')}</span>
+            </button>
+          )}
+        </div>
+
+        {item.available ? (
+          <div className="grid grid-cols-2 gap-2" onClick={(e) => e.stopPropagation()}>
+            {qtyInCart > 0 ? (
+              <div className="h-10 rounded-xl bg-[#C2410C] text-white flex items-center justify-between px-1 shadow-sm">
+                <button
+                  type="button"
+                  onClick={() => handleQuickDecrement(item)}
+                  aria-label={`Remove one ${item.name}`}
+                  className="w-8 h-8 rounded-lg hover:bg-white/15 flex items-center justify-center transition-colors cursor-pointer"
+                >
+                  <Minus className="w-3.5 h-3.5" />
+                </button>
+                <span className="font-mono tabular-nums text-sm font-bold">{qtyInCart}</span>
+                <button
+                  type="button"
+                  onClick={() => handleQuickIncrement(item)}
+                  aria-label={`Add one more ${item.name}`}
+                  className="w-8 h-8 rounded-lg hover:bg-white/15 flex items-center justify-center transition-colors cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => handleQuickAdd(item)}
+                className="h-10 rounded-xl border-[1.5px] border-[#C2410C] bg-[#FFF7ED] hover:bg-[#FFEDD5] text-[#C2410C] text-xs font-bold inline-flex items-center justify-center gap-1 transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>{t('addShort')}</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() => handleDirectOrder(item)}
+              className="h-10 rounded-xl bg-[#1C1917] hover:bg-[#C2410C] text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <Zap className="w-3.5 h-3.5" />
+              <span>{t('orderNow')}</span>
+            </button>
+          </div>
+        ) : (
+          <div className="h-10 rounded-xl bg-[#F2F0EC] text-[#78716C] text-xs font-semibold flex items-center justify-center">
+            {t('unavailable')}
+          </div>
+        )}
+      </div>
+    );
+  };
 
   const activeCategories = useMemo(
     () => categories.filter((c) => c.active).sort((a, b) => a.sortOrder - b.sortOrder),
@@ -92,22 +359,59 @@ export const CustomerHome: React.FC = () => {
     setRoute(target);
   };
 
+  // Never leave a signed-out user stranded on an empty Account/Orders screen after logout.
+  useEffect(() => {
+    if (!firebaseUser && (route === 'orders' || route === 'account')) {
+      setRoute('home');
+    }
+  }, [firebaseUser, route]);
+
+  const scrollToMenu = () => {
+    document.getElementById('menu-catalog')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+
   return (
     <div className="min-h-screen bg-[#FAF9F6] text-[#1C1917] flex flex-col">
-      {/* Strict 3-Zone Top Bar Contract */}
-      <header className="sticky top-0 z-30 bg-[#FAF9F6]/92 backdrop-blur-md border-b border-[#E7E5E0]">
-        <div className="max-w-7xl mx-auto px-4 md:px-8 h-14 md:h-16 flex items-center justify-between gap-8">
-          {/* Zone 1: Single-line Brand Wordmark */}
-          <button
-            type="button"
-            onClick={() => setRoute('home')}
-            className="font-display text-lg font-bold tracking-tight text-[#1C1917] whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            {settings.brandName}
-          </button>
+      {/* Animated Header with Warm Spice Gradient Background & Floating Glow Orbs */}
+      <header className="sticky top-0 z-30">
+        {/* Sticky Main Navigation Bar (always visible) */}
+        <div
+          className={`relative z-20 ruchira-header-bg border-b overflow-hidden ${
+            showSearchRow ? 'border-[#E5C9AC]/50' : 'border-[#E5C9AC]/80 shadow-sm'
+          }`}
+        >
+          {/* Progressively fades in as the search bar glides away */}
+          {showSearchRow && (
+            <div
+              ref={navShadowOverlayRef}
+              aria-hidden="true"
+              style={{ opacity: 0 }}
+              className="pointer-events-none absolute inset-x-0 bottom-0 h-[1px] bg-[#E5C9AC]/90 shadow-[0_2px_8px_rgba(28,25,23,0.12)]"
+            />
+          )}
+
+          {/* Soft drifting background glow orbs */}
+          <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true">
+            <div className="ruchira-orb-a absolute -top-10 left-[8%] w-44 h-44 rounded-full bg-[#FB923C]/22 blur-2xl" />
+            <div className="ruchira-orb-b absolute -bottom-12 right-[12%] w-48 h-48 rounded-full bg-[#22C55E]/18 blur-2xl" />
+          </div>
+
+          <div className="relative max-w-7xl mx-auto px-4 md:px-8 h-14 md:h-16 flex items-center justify-between gap-2.5 md:gap-6">
+          {/* Zone 1: Ruchira Logo + Wordmark + Inline Mini-Cartoon Animation */}
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1 md:flex-initial">
+            <button
+              type="button"
+              onClick={() => setRoute('home')}
+              className="inline-flex items-center gap-2 font-display text-lg font-bold tracking-tight text-[#1C1917] whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <RuchiraLogo className="w-8 h-8" />
+              <span>{settings.brandName}</span>
+            </button>
+            <RuchiraMascotStory className="flex-1" />
+          </div>
 
           {/* Zone 2: 4 concise single-line nav links (desktop) */}
-          <nav className="hidden md:flex items-center gap-7 text-sm font-medium text-[#57534E]">
+          <nav className="hidden md:flex items-center md:gap-5 lg:gap-7 text-sm font-medium text-[#57534E]">
             <button
               type="button"
               onClick={() => setRoute('home')}
@@ -146,11 +450,14 @@ export const CustomerHome: React.FC = () => {
             </button>
           </nav>
 
-          {/* Zone 3: 1 primary action (Bag CTA) */}
+          {/* Zone 3: Cart Popup Trigger Button */}
           <button
+            key={cartCount}
             type="button"
-            onClick={() => setCartOpen(true)}
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#C2410C] hover:bg-[#9A3412] text-white text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            onClick={() => openCartDrawer('cart')}
+            className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#C2410C] hover:bg-[#9A3412] text-white text-xs font-semibold shadow-sm transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              cartCount > 0 ? 'ruchira-cart-pop' : ''
+            }`}
           >
             <ShoppingBag className="w-3.5 h-3.5" />
             <span>{t('navCart')}</span>
@@ -160,93 +467,128 @@ export const CustomerHome: React.FC = () => {
               </span>
             )}
           </button>
+          </div>
         </div>
+
+        {/* Smooth Scroll-Linked Search Bar blended seamlessly into the animated header */}
+        {showSearchRow && (
+          <div
+            ref={searchRowRef}
+            className="absolute inset-x-0 top-full z-10 ruchira-header-bg border-b border-[#E5C9AC]/80 shadow-sm will-change-[transform,opacity]"
+          >
+            <div className="max-w-7xl mx-auto px-4 md:px-8 py-2.5">
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  setRoute('home');
+                  window.setTimeout(() => scrollToMenu(), 40);
+                }}
+                className="relative flex items-center"
+              >
+                <Search className="w-4 h-4 text-[#78716C] absolute left-3.5 pointer-events-none" />
+                <input
+                  ref={searchInputRef}
+                  type="search"
+                  value={searchQuery}
+                  onFocus={() => {
+                    searchFocusedRef.current = true;
+                    revealSearchFnRef.current?.();
+                  }}
+                  onBlur={() => {
+                    searchFocusedRef.current = false;
+                  }}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setSearchQuery(val);
+                    if (route !== 'home') setRoute('home');
+                  }}
+                  placeholder={t('searchPlaceholder')}
+                  aria-label="Search menu"
+                  className="w-full h-10 pl-10 pr-10 rounded-xl border border-[#D6D3CD] bg-white text-sm text-[#1C1917] placeholder:text-[#78716C] shadow-xs focus:outline-none focus:ring-2 focus:ring-[#C2410C]/25 focus:border-[#C2410C]"
+                />
+                {searchQuery && (
+                  <button
+                    ref={searchClearBtnRef}
+                    type="button"
+                    onClick={() => setSearchQuery('')}
+                    aria-label="Clear search"
+                    className="w-7 h-7 rounded-full hover:bg-[#F2F0EC] text-[#78716C] hover:text-[#1C1917] flex items-center justify-center absolute right-2 cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </form>
+            </div>
+          </div>
+        )}
       </header>
 
-      {/* Main Content */}
-      <main className="flex-1 w-full max-w-7xl mx-auto px-4 md:px-8 pt-6 md:pt-8 pb-24 md:pb-16">
-        {route === 'home' && (
-          <div className="space-y-12">
-            {/* Editorial Storefront Hero Split */}
-            <section className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-stretch">
-              <div className="lg:col-span-7 relative rounded-2xl overflow-hidden bg-[#1C1917] min-h-[260px] md:min-h-[380px] flex flex-col justify-end">
-                <img
-                  src="/src/assets/images/hero_cloud_kitchen_1798013795146.jpg"
-                  alt={settings.brandName}
-                  referrerPolicy="no-referrer"
-                  className="absolute inset-0 w-full h-full object-cover"
-                />
-                <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/35 to-transparent" />
-                <div className="relative z-10 p-6 md:p-9 max-w-xl">
-                  <p className="text-xs font-medium text-white/80">
-                    Freshly prepared daily · Made to order
-                  </p>
-                  <h1 className="mt-2 font-display text-3xl md:text-5xl font-bold text-white leading-[1.08] tracking-tight">
-                    {settings.heroTitle}
-                  </h1>
-                  <p className="mt-2.5 text-sm text-white/85 leading-relaxed max-w-md">
-                    {settings.heroSubtitle}
-                  </p>
-                </div>
-              </div>
+      {/* Static flow spacer preserving initial search bar height & preventing layout jumps */}
+      {showSearchRow && <div className="h-[61px] shrink-0" aria-hidden="true" />}
 
-              {/* Right Column: Offers & Quick Controls */}
-              <div className="lg:col-span-5 flex flex-col justify-between bg-white border border-[#E7E5E0] rounded-2xl p-6">
-                <div>
-                  <div className="flex items-center justify-between gap-2 text-xs text-[#57534E]">
+      {/* Main Content */}
+      <main className="flex-1 w-full max-w-7xl mx-auto px-4 md:px-8 pt-4 md:pt-6 pb-24 md:pb-16">
+        {route === 'home' && (
+          <div className="space-y-10">
+            {/* Full-Width Hero & Offers Slider */}
+            {!searchQuery.trim() && (
+              <div className="space-y-4">
+                <HeroOffersCarousel
+                  settings={settings}
+                  coupons={activeCoupons}
+                  t={t}
+                  onExploreMenu={scrollToMenu}
+                  onOpenPlans={() => setRoute('plans')}
+                  onCopyCoupon={(code) => showToast(`Copied ${code}`)}
+                />
+
+                {/* Quiet Utility Row (no language banner on Home) */}
+                <div className="flex flex-wrap items-center justify-between gap-3 px-1 text-xs text-[#57534E]">
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                     <span>{settings.openingHours}</span>
+                    <span aria-hidden="true" className="text-[#D6D3CD]">·</span>
                     <button
                       type="button"
-                      onClick={() => setLanguage(language === 'en' ? 'bn' : 'en')}
-                      className="font-medium underline underline-offset-4 hover:text-[#1C1917] cursor-pointer"
+                      onClick={() => setRoute('plans')}
+                      className="inline-flex items-center gap-1.5 font-semibold text-[#1C1917] hover:text-[#C2410C] transition-colors cursor-pointer"
                     >
-                      {language === 'en' ? 'বাংলা' : 'English'}
+                      <CalendarCheck className="w-3.5 h-3.5" />
+                      Save up to 16% with Meal Plans
                     </button>
+                    {onReplayIntro && (
+                      <>
+                        <span aria-hidden="true" className="text-[#D6D3CD]">·</span>
+                        <button
+                          type="button"
+                          onClick={onReplayIntro}
+                          className="inline-flex items-center gap-1 font-medium text-[#78716C] hover:text-[#C2410C] transition-colors cursor-pointer"
+                        >
+                          <Play className="w-3 h-3" />
+                          Replay 3D Intro
+                        </button>
+                      </>
+                    )}
                   </div>
-
-                  {settings.showOffersSection && activeCoupons.length > 0 && (
-                    <div className="mt-5">
-                      <h2 className="font-display text-lg font-semibold text-[#1C1917] flex items-center gap-2">
-                        <Tag className="w-4 h-4 text-[#C2410C]" />
-                        {t('offersHeading')}
-                      </h2>
-                      <div className="mt-3 divide-y divide-[#F2F0EC]">
-                        {activeCoupons.map((cpn) => (
-                          <div key={cpn.id} className="py-2.5 flex items-center justify-between gap-3">
-                            <div className="min-w-0">
-                              <p className="font-mono text-xs font-semibold text-[#C2410C]">{cpn.code}</p>
-                              <p className="text-xs text-[#57534E] truncate">{cpn.description}</p>
-                            </div>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                void navigator.clipboard?.writeText(cpn.code);
-                                showToast(`Copied ${cpn.code}`);
-                              }}
-                              className="px-2.5 py-1 rounded-md border border-[#D6D3CD] text-[11px] font-medium hover:bg-[#F2F0EC] shrink-0 cursor-pointer"
-                            >
-                              Copy
-                            </button>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-                </div>
-
-                <div className="mt-6 pt-4 border-t border-[#E7E5E0] flex flex-wrap items-center justify-between gap-3">
-                  <button
-                    type="button"
-                    onClick={() => setRoute('plans')}
-                    className="inline-flex items-center gap-2 text-xs font-semibold text-[#1C1917] hover:text-[#C2410C] transition-colors cursor-pointer"
-                  >
-                    <CalendarCheck className="w-4 h-4" />
-                    Save up to 16% with Meal Plans
-                  </button>
                   <PWAInstallButton variant="compact" />
                 </div>
               </div>
-            </section>
+            )}
+
+            {/* Category Filter Bar right after the Home Ad / Hero & Offers Slider */}
+            <div id="menu-catalog" className="scroll-mt-32">
+              <CategoryFilterBar
+                selectedId={selectedCategory}
+                onSelect={setSelectedCategory}
+                options={[
+                  { id: 'all', label: t('allCategories'), count: activeItems.length },
+                  ...activeCategories.map((cat) => ({
+                    id: cat.id,
+                    label: language === 'bn' && cat.nameBn ? cat.nameBn : cat.name,
+                    count: activeItems.filter((item) => item.categoryId === cat.id).length,
+                  })),
+                ]}
+              />
+            </div>
 
             {/* Featured Dishes Strip */}
             {settings.showPopularSection && featuredItems.length > 0 && !searchQuery && selectedCategory === 'all' && (
@@ -261,21 +603,40 @@ export const CustomerHome: React.FC = () => {
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
                   {featuredItems.map((item) => {
                     const title = language === 'bn' && item.nameBn ? item.nameBn : item.name;
+                    const isFav = favourites.includes(item.id);
                     return (
                       <article
                         key={item.id}
-                        onClick={() => setActiveDish(item)}
-                        className="group bg-white border border-[#E7E5E0] rounded-2xl overflow-hidden flex flex-col cursor-pointer transition-transform duration-200 hover:-translate-y-0.5"
+                        className="group bg-white border border-[#E7E5E0] rounded-2xl overflow-hidden flex flex-col transition-transform duration-200 hover:-translate-y-0.5 hover:shadow-md"
                       >
-                        <DishVisual
-                          name={title}
-                          imageUrl={item.imageUrl}
-                          visualTone={item.visualTone}
-                          protein={item.nutrition?.protein}
-                          calories={item.nutrition?.calories}
-                          className="aspect-[4/3] w-full"
-                        />
-                        <div className="p-5 flex-1 flex flex-col justify-between">
+                        <div className="relative cursor-pointer" onClick={() => setActiveDish(item)}>
+                          <DishVisual
+                            name={title}
+                            imageUrl={item.imageUrl}
+                            visualTone={item.visualTone}
+                            protein={item.nutrition?.protein}
+                            calories={item.nutrition?.calories}
+                            className="aspect-[4/3] w-full"
+                          />
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              void toggleFavourite(item.id);
+                            }}
+                            aria-label={isFav ? 'Remove favourite' : 'Save favourite'}
+                            className={`absolute top-3 right-3 w-9 h-9 rounded-full bg-white/95 border border-[#E7E5E0] shadow-sm flex items-center justify-center transition-colors cursor-pointer ${
+                              isFav ? 'text-[#C2410C]' : 'text-[#57534E] hover:text-[#1C1917]'
+                            }`}
+                          >
+                            <Heart className={`w-4 h-4 ${isFav ? 'fill-current' : ''}`} />
+                          </button>
+                        </div>
+
+                        <div
+                          className="p-5 flex-1 flex flex-col justify-between cursor-pointer"
+                          onClick={() => setActiveDish(item)}
+                        >
                           <div>
                             <div className="flex items-center justify-between gap-2 text-xs text-[#78716C]">
                               <span>{getCategoryName(item.categoryId)}</span>
@@ -290,14 +651,7 @@ export const CustomerHome: React.FC = () => {
                               {item.description}
                             </p>
                           </div>
-                          <div className="mt-4 pt-3 border-t border-[#F2F0EC] flex items-center justify-between">
-                            <span className="font-mono tabular-nums text-base font-semibold text-[#1C1917]">
-                              {formatMoney(item.basePrice, settings.currencySymbol)}
-                            </span>
-                            <span className="text-xs font-semibold text-[#C2410C]">
-                              {t('customize')} →
-                            </span>
-                          </div>
+                          {renderDishActions(item)}
                         </div>
                       </article>
                     );
@@ -306,51 +660,8 @@ export const CustomerHome: React.FC = () => {
               </section>
             )}
 
-            {/* Search & Category Browser */}
-            <section className="space-y-6" id="menu-catalog">
-              <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-                {/* Search input */}
-                <div className="relative flex-1 max-w-md">
-                  <Search className="w-4 h-4 text-[#78716C] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                  <input
-                    type="search"
-                    value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder={t('searchPlaceholder')}
-                    aria-label="Search menu"
-                    className="w-full h-11 pl-10 pr-4 rounded-xl border border-[#D6D3CD] bg-white text-sm focus:outline-none focus:ring-2 focus:ring-[#C2410C]/25 focus:border-[#C2410C]"
-                  />
-                </div>
-
-                {/* Category Filter Tabs */}
-                <div className="flex items-center gap-1 p-1 bg-[#F2F0EC] rounded-xl overflow-x-auto no-scrollbar">
-                  <button
-                    type="button"
-                    onClick={() => setSelectedCategory('all')}
-                    className={`px-3.5 py-2 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
-                      selectedCategory === 'all'
-                        ? 'bg-white text-[#1C1917] shadow-sm'
-                        : 'text-[#57534E] hover:text-[#1C1917]'
-                    }`}
-                  >
-                    {t('allCategories')}
-                  </button>
-                  {activeCategories.map((cat) => (
-                    <button
-                      key={cat.id}
-                      type="button"
-                      onClick={() => setSelectedCategory(cat.id)}
-                      className={`px-3.5 py-2 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
-                        selectedCategory === cat.id
-                          ? 'bg-white text-[#1C1917] shadow-sm'
-                          : 'text-[#57534E] hover:text-[#1C1917]'
-                      }`}
-                    >
-                      {language === 'bn' && cat.nameBn ? cat.nameBn : cat.name}
-                    </button>
-                  ))}
-                </div>
-              </div>
+            {/* Catalog Grid */}
+            <section className="space-y-6">
 
               {/* Catalog Grid */}
               {filteredItems.length === 0 ? (
@@ -435,25 +746,7 @@ export const CustomerHome: React.FC = () => {
                             )}
                           </div>
 
-                          <div className="mt-4 pt-3 border-t border-[#F2F0EC] flex items-center justify-between">
-                            <span className="font-mono tabular-nums text-base font-semibold text-[#1C1917]">
-                              {formatMoney(item.basePrice, settings.currencySymbol)}
-                            </span>
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                setActiveDish(item);
-                              }}
-                              className={`px-3.5 py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
-                                item.available
-                                  ? 'bg-[#1C1917] text-white hover:bg-[#C2410C]'
-                                  : 'bg-[#F2F0EC] text-[#78716C]'
-                              }`}
-                            >
-                              {item.available ? t('customize') : t('unavailable')}
-                            </button>
-                          </div>
+                          {renderDishActions(item)}
                         </div>
                       </article>
                     );
@@ -465,8 +758,30 @@ export const CustomerHome: React.FC = () => {
         )}
 
         {route === 'plans' && <MealPlansView />}
-        {route === 'orders' && <CustomerAccountView onSelectDish={setActiveDish} defaultTab="orders" />}
-        {route === 'account' && <CustomerAccountView onSelectDish={setActiveDish} defaultTab="profile" />}
+        {route === 'orders' && firebaseUser && (
+          <CustomerAccountView
+            key="orders"
+            onSelectDish={setActiveDish}
+            onQuickOrder={handleDirectOrder}
+            defaultTab="orders"
+            onSignedOut={() => {
+              setRoute('home');
+              openAuthModal('You have been signed out. Sign in again anytime.');
+            }}
+          />
+        )}
+        {route === 'account' && firebaseUser && (
+          <CustomerAccountView
+            key="account"
+            onSelectDish={setActiveDish}
+            onQuickOrder={handleDirectOrder}
+            defaultTab="profile"
+            onSignedOut={() => {
+              setRoute('home');
+              openAuthModal('You have been signed out. Sign in again anytime.');
+            }}
+          />
+        )}
       </main>
 
       {/* Mobile Bottom Tab Navigation (h-16, Thumb Zone Ergonomics) */}
@@ -499,13 +814,21 @@ export const CustomerHome: React.FC = () => {
         </div>
       </nav>
 
-      {/* Modals & Drawers */}
+      {/* Modals & Drawers (Cart opens strictly as a popup drawer from the header) */}
       {activeDish && (
-        <ItemCustomizerModal item={activeDish} onClose={() => setActiveDish(null)} />
+        <ItemCustomizerModal
+          item={activeDish}
+          onClose={() => setActiveDish(null)}
+          onOrderNow={() => openCartDrawer('checkout')}
+        />
       )}
       <CartCheckoutDrawer
         open={cartOpen}
-        onClose={() => setCartOpen(false)}
+        initialStep={cartInitialStep}
+        onClose={() => {
+          setCartOpen(false);
+          setCartInitialStep('cart');
+        }}
         onOrderConfirmed={() => setRoute('orders')}
       />
     </div>

@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Phone, Mail, X, ArrowLeft } from 'lucide-react';
 import type { ConfirmationResult } from 'firebase/auth';
 import { AdminAuthError, useStore } from '../context/StoreContext.tsx';
+import { extractIndianDigits, isValidIndianMobile, toIndianE164 } from '../utils/phone.ts';
 
 function formatFriendlyAuthError(err: unknown): string {
   const code = (err as { code?: string })?.code || '';
@@ -104,14 +105,14 @@ export const AuthModal: React.FC = () => {
   const handleSendOtp = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
-    const digits = phoneDigits.replace(/\D/g, '');
-    if (digits.length !== 10) {
-      setError('Enter a valid 10-digit Indian mobile number.');
+    const digits = extractIndianDigits(phoneDigits);
+    if (!isValidIndianMobile(digits)) {
+      setError('Enter a valid 10-digit Indian mobile number starting with 6–9.');
       return;
     }
     setLoading(true);
     try {
-      const confirmation = await sendPhoneOtp(`+91${digits}`, 'ruchira-recaptcha-container');
+      const confirmation = await sendPhoneOtp(toIndianE164(digits), 'ruchira-recaptcha-container');
       setOtpSent(confirmation);
     } catch (err) {
       setError(formatFriendlyAuthError(err));
